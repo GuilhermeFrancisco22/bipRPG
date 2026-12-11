@@ -23,6 +23,13 @@ public class LightPulse : MonoBehaviour
         }
 
         consumed = true;
+
+        IStunnable stunnable = other.GetComponentInParent<IStunnable>();
+        if (stunnable != null)
+        {
+            stunnable.TryStun();
+        }
+
         Health health = other.GetComponentInParent<Health>();
         if (health != null)
         {
@@ -50,8 +57,11 @@ public class LightPulse : MonoBehaviour
 
     private static bool IsPlayer(Collider other)
     {
-        return other.CompareTag("Player") ||
-            other.transform.root.CompareTag("Player") ||
-            other.GetComponentInParent<PlayerMovement>() != null;
+        if (other.GetComponentInParent<TrainingDummy>() != null)
+        {
+            return false;
+        }
+
+        return other.CompareTag("Player") || other.transform.root.CompareTag("Player");
     }
 }

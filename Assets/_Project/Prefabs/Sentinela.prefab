@@ -96,6 +96,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Health
   maxHealth: 60
   invulnerable: 0
+  damageMultiplier: 1
   OnChanged:
     m_PersistentCalls:
       m_Calls: []
@@ -114,8 +115,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 25f4ad6c75284d1eaac74bc1fe7cc618, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GuardAI
-  waypoints: []
-  patrolSpeed: 2
+  patrolWaypoints: []
   viewDistance: 12
   viewAngle: 60
   eyeHeight: 1.5
@@ -123,15 +123,14 @@ MonoBehaviour:
   obstacleMask:
     serializedVersion: 2
     m_Bits: 1
-  suspiciousConfirmTime: 1
-  suspiciousLostTime: 2
-  chaseLostTime: 4
-  chaseSpeed: 4.5
+  suspicionConfirmDuration: 1
+  suspicionLostDuration: 2
+  chaseLostDuration: 4
   attackRange: 2
   attackExitRange: 2.5
-  attackDamage: 10
   attackInterval: 1.5
-  damageTakenPerPlayerHitFraction: 0.5
+  damagePerHitFraction: 0.5
+  attackDamage: 10
   animator: {fileID: 0}
 --- !u!114 &5426583841926193898
 MonoBehaviour:

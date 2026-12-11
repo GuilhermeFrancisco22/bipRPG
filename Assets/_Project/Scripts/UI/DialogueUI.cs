@@ -1,10 +1,15 @@
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 public class DialogueUI : MonoBehaviour
 {
     private const string InteractActionPath = "Player/Interact";
+    private const string DialoguePanelName = "DialoguePanel";
+    private const string NameTextName = "NameText";
+    private const string LineTextName = "LineText";
 
     public static DialogueUI Instance { get; private set; }
 
@@ -34,12 +39,19 @@ public class DialogueUI : MonoBehaviour
     {
         if (Instance != null && Instance != this)
         {
-            Debug.LogError("Já existe uma instância ativa de DialogueUI na cena.", this);
-            enabled = false;
-            return;
+            // Se já existe uma instância ativa em outro objeto, esta é uma duplicata
+            if (Instance.gameObject != null && Instance.gameObject.activeInHierarchy)
+            {
+                Debug.LogWarning($"[DialogueUI] Duplicata detectada em '{gameObject.name}'. Já existe uma instância ativa em '{Instance.gameObject.name}'. Desativando esta para evitar conflitos.", this);
+                enabled = false;
+                return;
+            }
         }
 
         Instance = this;
+        ResolveReferences();
+
+        // Garante que o painel comece fechado para não dar falso positivo no DialogueUI.Busy
         if (dialoguePanel != null)
         {
             dialoguePanel.SetActive(false);
@@ -48,14 +60,15 @@ public class DialogueUI : MonoBehaviour
 
     private void OnEnable()
     {
-        if (Instance != null && Instance != this)
+        // Se já existe outra instância ativa, não fazemos nada
+        if (Instance != null && Instance != this && Instance.gameObject.activeInHierarchy)
         {
-            Debug.LogError("Já existe uma instância ativa de DialogueUI na cena.", this);
             enabled = false;
             return;
         }
 
         Instance = this;
+
         InputActionAsset actions = InputSystem.actions;
         if (actions == null)
         {
@@ -129,6 +142,7 @@ public class DialogueUI : MonoBehaviour
             return;
         }
 
+        ResolveReferences();
         if (dialoguePanel == null || nameText == null || lineText == null || playerMovement == null)
         {
             Debug.LogError("DialogueUI precisa do painel, dos dois textos TMP e do PlayerMovement vinculados.", this);
@@ -194,7 +208,98 @@ public class DialogueUI : MonoBehaviour
 
         if (completed && finishedDialogue != null && finishedDialogue.unlocksLightPulse)
         {
+            QuestFlags.HasCombat = true;
             QuestFlags.HasLightPulse = true;
         }
+    }
+
+    private void ResolveReferences()
+    {
+        Canvas canvas = GetComponentInParent<Canvas>();
+        if (canvas == null)
+        {
+            canvas = FindOverlayCanvas();
+            if (canvas != null && transform.parent != canvas.transform)
+            {
+                transform.SetParent(canvas.transform, false);
+            }
+        }
+
+        if (dialoguePanel == null && canvas != null)
+        {
+            Transform panel = canvas.transform.Find(DialoguePanelName);
+            if (panel != null)
+            {
+                dialoguePanel = panel.gameObject;
+            }
+        }
+
+        if (dialoguePanel != null)
+        {
+            if (nameText == null)
+            {
+                Transform nameTransform = dialoguePanel.transform.Find(NameTextName);
+                if (nameTransform != null)
+                {
+                    nameText = nameTransform.GetComponent<TMP_Text>();
+                }
+            }
+
+            if (lineText == null)
+            {
+                Transform lineTransform = dialoguePanel.transform.Find(LineTextName);
+                if (lineTransform != null)
+                {
+                    lineText = lineTransform.GetComponent<TMP_Text>();
+                }
+            }
+        }
+
+        if (playerMovement == null ||
+            playerMovement.GetComponentInParent<TrainingDummy>() != null)
+        {
+            playerMovement = FindPlayerMovement();
+        }
+    }
+
+    private Canvas FindOverlayCanvas()
+    {
+        foreach (GameObject root in UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects())
+        {
+            foreach (Canvas canvas in root.GetComponentsInChildren<Canvas>(true))
+            {
+                if (canvas.renderMode == RenderMode.ScreenSpaceOverlay)
+                {
+                    return canvas;
+                }
+            }
+        }
+        return null;
+    }
+
+    private PlayerMovement FindPlayerMovement()
+    {
+        foreach (GameObject root in UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects())
+        {
+            foreach (PlayerMovement candidate in root.GetComponentsInChildren<PlayerMovement>(true))
+            {
+                if (candidate.GetComponentInParent<TrainingDummy>() != null)
+                {
+                    continue;
+                }
+
+                Transform ancestor = candidate.transform;
+                while (ancestor != null)
+                {
+                    if (ancestor.name == "Bip" || ancestor.CompareTag("Player"))
+                    {
+                        return candidate;
+                    }
+
+                    ancestor = ancestor.parent;
+                }
+            }
+        }
+        return null;
     }
 }

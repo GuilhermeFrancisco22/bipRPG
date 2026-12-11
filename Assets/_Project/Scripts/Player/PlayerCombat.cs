@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -18,8 +18,8 @@ public class PlayerCombat : MonoBehaviour
     [Header("Pulso de Luz")]
     public Transform firePoint;
     public GameObject lightPulsePrefab;
-    [Min(0f)] public float pulseCooldown = 2f;
-    [Min(0f)] public float pulseSpeed = 18f;
+    [Min(0f)] public float pulseCooldown = 0.5f;
+    [Min(0f)] public float pulseSpeed = 36f;
 
     private readonly HashSet<Health> damagedEnemies = new HashSet<Health>();
     private InputAction attackAction;
@@ -30,10 +30,15 @@ public class PlayerCombat : MonoBehaviour
 
     private void Awake()
     {
-        if (animator == null)
+        if (GetComponentInParent<TrainingDummy>() != null || !IsPlayerHierarchy())
         {
-            animator = GetComponent<Animator>();
+            Debug.LogError("PlayerCombat só pode ser usado no Bip.", this);
+            enabled = false;
+            return;
         }
+
+        if (animator == null)
+            animator = GetComponent<Animator>();
 
         if (animator == null || hitPoint == null || firePoint == null || lightPulsePrefab == null)
         {
@@ -66,6 +71,18 @@ public class PlayerCombat : MonoBehaviour
         }
     }
 
+    private bool IsPlayerHierarchy()
+    {
+        Transform ancestor = transform;
+        while (ancestor != null)
+        {
+            if (ancestor.CompareTag("Player") || ancestor.name == "Bip")
+                return true;
+            ancestor = ancestor.parent;
+        }
+        return false;
+    }
+
     private void OnEnable()
     {
         EnableAction(attackAction, ref enabledAttackAction);
@@ -80,28 +97,27 @@ public class PlayerCombat : MonoBehaviour
 
     private void Update()
     {
+        if (!QuestFlags.HasCombat)
+            return;
+
         if (attackAction.WasPressedThisFrame())
-        {
             Attack();
-        }
 
         if (pulseAction.WasPressedThisFrame())
-        {
             Pulse();
-        }
     }
 
     public void Attack()
     {
+        if (!QuestFlags.HasCombat) return;
         animator.SetTrigger(AttackTrigger);
     }
 
     public void DealMeleeDamage()
     {
-        Collider[] hits = Physics.OverlapSphere(
-            hitPoint.position,
-            meleeRadius,
-            enemyLayers);
+        if (!QuestFlags.HasCombat) return;
+
+        Collider[] hits = Physics.OverlapSphere(hitPoint.position, meleeRadius, enemyLayers);
 
         damagedEnemies.Clear();
         foreach (Collider hit in hits)
@@ -132,10 +148,8 @@ public class PlayerCombat : MonoBehaviour
 
     public void Pulse()
     {
-        if (!QuestFlags.HasLightPulse || Time.time < nextPulseTime)
-        {
+        if (!QuestFlags.HasCombat || !QuestFlags.HasLightPulse || Time.time < nextPulseTime)
             return;
-        }
 
         GameObject pulse = Instantiate(lightPulsePrefab, firePoint.position, firePoint.rotation);
         Rigidbody body = pulse.GetComponent<Rigidbody>();

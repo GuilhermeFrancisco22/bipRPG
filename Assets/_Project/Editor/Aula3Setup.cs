@@ -11,9 +11,9 @@ public static class Aula3Setup
     private const string MenuPath = "BipRPG/Aula 3/Gerar NavMesh";
     private const string CreateRoutesMenuPath = "BipRPG/Aula 3/Criar Rotas e Sentinelas";
     private const string LinkSentinelsMenuPath = "BipRPG/Aula 3/Ligar Sentinelas";
+    private const string ConfigureSentinelsMenuPath = "BipRPG/Aula 3/Configurar Vida e Patrulha das Sentinelas";
     private const string CreateSentinelPrefabMenuPath = "BipRPG/Aula 3/Criar Prefab e Mais Sentinelas";
     private const string AlignSentinelsMenuPath = "BipRPG/Aula 3/Ajustar Sentinelas no Chão";
-    private const string AddSentinelHealthBarsMenuPath = "BipRPG/Aula 3/Adicionar Barras de Vida às Sentinelas";
     private const string NavMeshObjectName = "NavMesh";
     private const string CrateNamePrefix = "Caixa_";
     private const string EnemyTag = "Enemy";
@@ -21,7 +21,6 @@ public static class Aula3Setup
     private const string PatioName = "Zona2_Patio";
     private const string SentinelModelPath = "Assets/_Project/Art/Characters/Sentinela_Rubra.glb";
     private const string SentinelPrefabPath = "Assets/_Project/Prefabs/Sentinela.prefab";
-    private const string SentinelHealthBarCanvasName = "SentinelaHealthBarCanvas";
 
     [MenuItem(MenuPath)]
     private static void GerarNavMesh()
@@ -277,7 +276,7 @@ public static class Aula3Setup
                 Undo.RecordObject(agent, "Configurar NavMeshAgent de " + sentinel.name);
                 agent.enabled = true;
                 agent.baseOffset = 0f;
-                agent.speed = sentinel.GetComponent<GuardAI>().patrolSpeed;
+                agent.speed = 3.5f;
                 PrefabUtility.RecordPrefabInstancePropertyModifications(agent);
                 EditorUtility.SetDirty(agent);
             }
@@ -294,6 +293,149 @@ public static class Aula3Setup
         EditorSceneManager.MarkSceneDirty(scene);
         Undo.CollapseUndoOperations(undoGroup);
         Debug.Log("As quatro Sentinelas estão ligadas às rotas; obstacleMask contém somente Default.");
+    }
+
+    [MenuItem(ConfigureSentinelsMenuPath)]
+    private static void ConfigurarVidaEPatrulhaDasSentinelas()
+    {
+        Scene scene = EditorSceneManager.GetActiveScene();
+        if (!scene.IsValid() || !scene.isLoaded || EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            Debug.LogError("Abra a cena do Pátio e saia do Play Mode antes de configurar as Sentinelas.");
+            return;
+        }
+
+        GameObject patio = FindSceneObject(scene, PatioName);
+        if (patio == null)
+        {
+            Debug.LogError("Não foi encontrado Zona2_Patio na cena aberta.");
+            return;
+        }
+
+        if (!EnsureEnemyTagAndLayer(out int enemyLayer))
+        {
+            return;
+        }
+
+        int defaultLayer = LayerMask.NameToLayer("Default");
+        if (defaultLayer < 0)
+        {
+            Debug.LogError("A layer Default não está disponível.");
+            return;
+        }
+
+        string[] sentinelNames = { "Sentinela_A", "Sentinela_B", "Sentinela_C", "Sentinela_D" };
+        string[] routeNames = { "Route_A", "Route_B", "Route_C", "Route_D" };
+        string[][] waypointNames =
+        {
+            new[] { "WP_A1", "WP_A2", "WP_A3", "WP_A4" },
+            new[] { "WP_B1", "WP_B2", "WP_B3" },
+            new[] { "WP_C1", "WP_C2", "WP_C3", "WP_C4" },
+            new[] { "WP_D1", "WP_D2", "WP_D3", "WP_D4" }
+        };
+        GameObject[] sentinels = new GameObject[sentinelNames.Length];
+        Transform[][] routes = new Transform[sentinelNames.Length][];
+        Vector3[][] snappedRoutes = new Vector3[sentinelNames.Length][];
+
+        for (int i = 0; i < sentinelNames.Length; i++)
+        {
+            sentinels[i] = FindSceneObject(scene, sentinelNames[i]);
+            Transform route = patio.transform.Find(routeNames[i]);
+            if (sentinels[i] == null || route == null)
+            {
+                Debug.LogError(
+                    sentinelNames[i] + " e " + routeNames[i] +
+                    " precisam existir. Rode Criar Prefab e Mais Sentinelas primeiro.");
+                return;
+            }
+
+            routes[i] = FindRouteWaypoints(route, waypointNames[i]);
+            if (routes[i] == null)
+            {
+                return;
+            }
+        }
+
+        GerarNavMesh();
+        for (int i = 0; i < routes.Length; i++)
+        {
+            if (!TrySnapRouteToNavMesh(routes[i], routeNames[i], out snappedRoutes[i]))
+            {
+                return;
+            }
+        }
+
+        Undo.IncrementCurrentGroup();
+        int undoGroup = Undo.GetCurrentGroup();
+        Undo.SetCurrentGroupName("Configurar vida e patrulha das Sentinelas");
+
+        for (int i = 0; i < sentinels.Length; i++)
+        {
+            GameObject sentinel = sentinels[i];
+            for (int waypointIndex = 0; waypointIndex < routes[i].Length; waypointIndex++)
+            {
+                Transform waypoint = routes[i][waypointIndex];
+                Undo.RecordObject(waypoint, "Ajustar " + waypoint.name + " ao NavMesh");
+                waypoint.position = snappedRoutes[i][waypointIndex];
+                EditorUtility.SetDirty(waypoint);
+            }
+
+            Undo.RecordObject(sentinel, "Configurar " + sentinel.name);
+            Undo.RecordObject(sentinel.transform, "Posicionar " + sentinel.name + " na rota");
+            sentinel.tag = EnemyTag;
+            SetLayerRecursively(sentinel.transform, enemyLayer);
+            sentinel.transform.position = snappedRoutes[i][0];
+
+            ConfigureGuardAI(sentinel, routes[i], 1 << defaultLayer);
+
+            NavMeshAgent agent = sentinel.GetComponent<NavMeshAgent>();
+            if (agent == null)
+            {
+                agent = Undo.AddComponent<NavMeshAgent>(sentinel);
+            }
+            Undo.RecordObject(agent, "Configurar NavMeshAgent de " + sentinel.name);
+            agent.enabled = true;
+            agent.speed = 3.5f;
+            agent.baseOffset = 0f;
+            EditorUtility.SetDirty(agent);
+
+            Health health = sentinel.GetComponent<Health>();
+            if (health == null)
+            {
+                health = Undo.AddComponent<Health>(sentinel);
+                health.maxHealth = 60;
+                EditorUtility.SetDirty(health);
+            }
+
+            if (sentinel.GetComponent<SentinelHealthBar>() == null)
+            {
+                Undo.AddComponent<SentinelHealthBar>(sentinel);
+            }
+
+            Transform[] oldBars = new Transform[sentinel.transform.childCount];
+            for (int childIndex = 0; childIndex < oldBars.Length; childIndex++)
+            {
+                oldBars[childIndex] = sentinel.transform.GetChild(childIndex);
+            }
+            foreach (Transform child in oldBars)
+            {
+                if (child != null &&
+                    (child.name == "SentinelaHealthBarCanvas" || child.name == "HealthBarCanvas"))
+                {
+                    Undo.DestroyObjectImmediate(child.gameObject);
+                }
+            }
+
+            PrefabUtility.RecordPrefabInstancePropertyModifications(sentinel);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(sentinel.transform);
+            EditorUtility.SetDirty(sentinel);
+        }
+
+        EditorSceneManager.MarkSceneDirty(scene);
+        Undo.CollapseUndoOperations(undoGroup);
+        Debug.Log(
+            "Vida e patrulha configuradas nas quatro Sentinelas. Entre no Play Mode para verificar as barras e o movimento.",
+            patio);
     }
 
     [MenuItem(AlignSentinelsMenuPath)]
@@ -380,70 +522,6 @@ public static class Aula3Setup
         Undo.CollapseUndoOperations(undoGroup);
         Debug.Log(
             adjustedSentinels + " Sentinela(s) posicionada(s) com os pés no chão e o agente NavMesh na superfície.");
-    }
-
-    [MenuItem(AddSentinelHealthBarsMenuPath)]
-    private static void AdicionarBarrasDeVidaAsSentinelas()
-    {
-        Scene scene = EditorSceneManager.GetActiveScene();
-        if (!scene.IsValid() || !scene.isLoaded || EditorApplication.isPlayingOrWillChangePlaymode)
-        {
-            Debug.LogError("Abra uma cena e saia do Play Mode antes de adicionar as barras de vida.");
-            return;
-        }
-
-        string[] sentinelNames = { "Sentinela_A", "Sentinela_B", "Sentinela_C", "Sentinela_D" };
-        GameObject[] sentinels = new GameObject[sentinelNames.Length];
-        Health[] healthComponents = new Health[sentinelNames.Length];
-        int foundSentinels = 0;
-        for (int i = 0; i < sentinelNames.Length; i++)
-        {
-            sentinels[i] = FindSceneObject(scene, sentinelNames[i]);
-            if (sentinels[i] == null)
-            {
-                continue;
-            }
-
-            healthComponents[i] = sentinels[i].GetComponent<Health>();
-            if (healthComponents[i] == null)
-            {
-                Debug.LogError(sentinels[i].name + " não possui o componente Health.", sentinels[i]);
-                return;
-            }
-
-            foundSentinels++;
-        }
-
-        if (foundSentinels == 0)
-        {
-            Debug.LogError("Não foram encontradas Sentinelas A, B, C ou D na cena.");
-            return;
-        }
-
-        Undo.IncrementCurrentGroup();
-        int undoGroup = Undo.GetCurrentGroup();
-        Undo.SetCurrentGroupName("Adicionar barras de vida às Sentinelas");
-
-        for (int i = 0; i < sentinels.Length; i++)
-        {
-            if (sentinels[i] == null)
-            {
-                continue;
-            }
-
-            Aula2Setup.CreateWorldSpaceHealthBar(
-                sentinels[i],
-                healthComponents[i],
-                SentinelHealthBarCanvasName,
-                new Vector2(0.7f, 0.09f),
-                1.1f,
-                true);
-            EditorUtility.SetDirty(sentinels[i]);
-        }
-
-        EditorSceneManager.MarkSceneDirty(scene);
-        Undo.CollapseUndoOperations(undoGroup);
-        Debug.Log("Barras de vida criadas e vinculadas às " + foundSentinels + " Sentinela(s).");
     }
 
     [MenuItem(CreateSentinelPrefabMenuPath)]
@@ -538,7 +616,7 @@ public static class Aula3Setup
         if (!alreadyPrefab)
         {
             Undo.RecordObject(guardA, "Preparar prefab reutilizável da Sentinela");
-            guardA.waypoints = new Transform[0];
+            guardA.patrolWaypoints = new Transform[0];
             EditorUtility.SetDirty(guardA);
 
             prefabAsset = PrefabUtility.SaveAsPrefabAssetAndConnect(
@@ -548,7 +626,7 @@ public static class Aula3Setup
                 out bool saveSucceeded);
             if (!saveSucceeded || prefabAsset == null)
             {
-                guardA.waypoints = routeAWaypoints;
+                guardA.patrolWaypoints = routeAWaypoints;
                 EditorUtility.SetDirty(guardA);
                 Debug.LogError("Não foi possível salvar Sentinela_A como " + SentinelPrefabPath + ".");
                 Undo.RevertAllDownToGroup(undoGroup);
@@ -593,6 +671,7 @@ public static class Aula3Setup
             routeDWaypoints);
         if (replacementB == null || sentinelC == null || sentinelD == null)
         {
+            Undo.RevertAllDownToGroup(undoGroup);
             return;
         }
 
@@ -608,13 +687,6 @@ public static class Aula3Setup
                 return;
             }
 
-            Aula2Setup.CreateWorldSpaceHealthBar(
-                sentinel,
-                health,
-                SentinelHealthBarCanvasName,
-                new Vector2(0.7f, 0.09f),
-                1.1f,
-                true);
         }
 
         EditorSceneManager.MarkSceneDirty(scene);
@@ -696,7 +768,7 @@ public static class Aula3Setup
         }
 
         Undo.RecordObject(guardAI, "Ligar rota a " + sentinel.name);
-        guardAI.waypoints = waypoints;
+        guardAI.patrolWaypoints = waypoints;
         guardAI.animator = sentinel.GetComponentInChildren<Animator>(true);
         guardAI.enabled = true;
         PrefabUtility.RecordPrefabInstancePropertyModifications(guardAI);
@@ -776,7 +848,7 @@ public static class Aula3Setup
         }
 
         Undo.RecordObject(guardAI, "Ligar GuardAI a " + sentinel.name);
-        guardAI.waypoints = waypoints;
+        guardAI.patrolWaypoints = waypoints;
         guardAI.obstacleMask = obstacleMask;
         guardAI.animator = sentinel.GetComponentInChildren<Animator>(true);
         guardAI.enabled = true;
@@ -926,16 +998,9 @@ public static class Aula3Setup
         }
 
         Undo.RecordObject(guardAI, "Configurar IA de " + sentinelName);
-        guardAI.waypoints = patrolWaypoints;
+        guardAI.patrolWaypoints = patrolWaypoints;
         guardAI.animator = sentinel.GetComponentInChildren<Animator>(true);
-        int playerLayer = LayerMask.NameToLayer("Player");
-        int obstacleMask = ~(1 << enemyLayer);
-        if (playerLayer >= 0)
-        {
-            obstacleMask &= ~(1 << playerLayer);
-        }
-
-        guardAI.obstacleMask = obstacleMask;
+        guardAI.obstacleMask = LayerMask.GetMask("Default");
 
         DeactivateOnDeath deactivateOnDeath = sentinel.GetComponent<DeactivateOnDeath>();
         if (deactivateOnDeath == null)
@@ -1292,4 +1357,5 @@ public static class Aula3Setup
 
         return null;
     }
+
 }

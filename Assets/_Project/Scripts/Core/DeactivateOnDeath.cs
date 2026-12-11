@@ -32,6 +32,12 @@ public class DeactivateOnDeath : MonoBehaviour
 
     private void Deactivate()
     {
+        SentinelHealDrop healDrop = GetComponent<SentinelHealDrop>();
+        if (healDrop != null)
+        {
+            healDrop.DropNow();
+        }
+
         gameObject.SetActive(false);
     }
 }

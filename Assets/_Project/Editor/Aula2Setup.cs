@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.Animations;
@@ -16,6 +17,7 @@ public static class Aula2Setup
     private const string AddLumenMenuPath = "BipRPG/Aula 2/Adicionar Lumen ao lado da praça";
     private const string PrepareCombatMenuPath = "BipRPG/Aula 2/Preparar Combate";
     private const string CreateDummyMenuPath = "BipRPG/Aula 2/Criar Dummy";
+    private const string RestorePlayerMovementMenuPath = "BipRPG/Aula 1/Restaurar Movimento do Bip";
     private const string CanvasName = "HealthBarCanvas";
     private const string SliderName = "HealthBar";
     private const string DummyHealthBarCanvasName = "DummyHealthBarCanvas";
@@ -33,6 +35,8 @@ public static class Aula2Setup
     private const string AttackClipPath = AnimationFolderPath + "/Bip_Attack.anim";
     private const string CombatControllerPath = AnimationFolderPath + "/BipCombat.controller";
     private const string AttackParameterName = "Attack";
+    private const string MovementParameterName = "Speed";
+    private const string RunningClipAssetPath = "Assets/FBX_Animados/Bip_Animation/Meshy_AI_Cute_Explorer_Robot_20261127_animated_unity_humanoid_Running.fbx";
     private const string LumenSceneName = "Arcano Lumen";
     private const string GreyboxRootName = "Greybox_Aula1_Generated";
 
@@ -592,14 +596,81 @@ public static class Aula2Setup
         combat.meleeDamage = 20;
         combat.firePoint = firePoint;
         combat.lightPulsePrefab = lightPulsePrefab;
-        combat.pulseCooldown = 2f;
-        combat.pulseSpeed = 18f;
+        combat.pulseCooldown = 0.5f;
+        combat.pulseSpeed = 36f;
 
         EditorUtility.SetDirty(combat);
         EditorUtility.SetDirty(player);
         EditorSceneManager.MarkSceneDirty(scene);
         Undo.CollapseUndoOperations(undoGroup);
         Debug.Log("Combate do Bip preparado com o disparo saindo da mão direita. Configure os inimigos na camada Enemy.", combat);
+    }
+
+    [MenuItem(RestorePlayerMovementMenuPath)]
+    private static void RestaurarMovimentoDoBip()
+    {
+        Scene scene = EditorSceneManager.GetActiveScene();
+        if (!scene.IsValid() || !scene.isLoaded)
+        {
+            Debug.LogError("Abra uma cena antes de restaurar o movimento do Bip.");
+            return;
+        }
+
+        GameObject player = FindPlayer(scene);
+        if (player == null)
+        {
+            Debug.LogError("Não foi encontrado um objeto com a tag Player na cena aberta.");
+            return;
+        }
+
+        Animator animator = player.GetComponentInChildren<Animator>(true);
+        if (animator == null)
+        {
+            Debug.LogError("O Bip precisa de um Animator para configurar a animação de movimento.", player);
+            return;
+        }
+
+        AnimatorController controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(CombatControllerPath);
+        if (controller == null)
+        {
+            Debug.LogError("O Animator Controller de combate do Bip não foi encontrado.", player);
+            return;
+        }
+
+        Undo.IncrementCurrentGroup();
+        int undoGroup = Undo.GetCurrentGroup();
+        Undo.SetCurrentGroupName("Restaurar movimento do Bip");
+
+        PlayerMovement movement = player.GetComponent<PlayerMovement>();
+        if (movement == null)
+        {
+            movement = Undo.AddComponent<PlayerMovement>(player);
+        }
+
+        Undo.RecordObject(movement, "Restaurar configurações de movimento do Bip");
+        movement.speed = 5f;
+        movement.dashDuration = 0.27f;
+        movement.enabled = true;
+        movement.animator = animator;
+        if (movement.cam == null)
+        {
+            movement.cam = Camera.main;
+        }
+
+        if (!ConfigureMovementAnimator(controller))
+        {
+            Undo.CollapseUndoOperations(undoGroup);
+            return;
+        }
+
+        Undo.RecordObject(animator, "Vincular Animator Controller de movimento do Bip");
+        animator.runtimeAnimatorController = controller;
+        EditorUtility.SetDirty(movement);
+        EditorUtility.SetDirty(animator);
+        EditorSceneManager.MarkSceneDirty(scene);
+        AssetDatabase.SaveAssets();
+        Undo.CollapseUndoOperations(undoGroup);
+        Debug.Log("Movimento do Bip restaurado: velocidade 5 e estado de corrida configurado.", player);
     }
 
     [MenuItem(CreateDummyMenuPath)]
@@ -672,7 +743,7 @@ public static class Aula2Setup
         Undo.RecordObject(dummy, "Configurar Dummy de treino");
         Undo.RecordObject(dummy.transform, "Posicionar Dummy na Vila");
         dummy.name = DummyName;
-        dummy.layer = enemyLayer;
+        ConfigureStaticDummy(dummy, enemyLayer);
         Vector3 dummyPosition = player.transform.position + player.transform.forward * 2f;
         dummy.transform.position = new Vector3(
             Mathf.Clamp(dummyPosition.x, floorBounds.min.x + 0.5f, floorBounds.max.x - 0.5f),
@@ -705,6 +776,32 @@ public static class Aula2Setup
         Debug.Log("Dummy criado na Vila com 60 de vida e barra vinculada. Animator do Bip configurado com trigger Attack.", dummy);
     }
 
+    private static void ConfigureStaticDummy(GameObject dummy, int enemyLayer)
+    {
+        foreach (Transform item in dummy.GetComponentsInChildren<Transform>(true))
+        {
+            Undo.RecordObject(item.gameObject, "Manter Dummy estático e fora da equipe Player");
+            item.gameObject.tag = "Untagged";
+            item.gameObject.layer = enemyLayer;
+            EditorUtility.SetDirty(item.gameObject);
+        }
+
+        RemoveDummyComponents<PlayerMovement>(dummy);
+        RemoveDummyComponents<PlayerCombat>(dummy);
+        RemoveDummyComponents<Animator>(dummy);
+        RemoveDummyComponents<CharacterController>(dummy);
+        RemoveDummyComponents<Rigidbody>(dummy);
+    }
+
+    private static void RemoveDummyComponents<T>(GameObject dummy)
+        where T : Component
+    {
+        foreach (T component in dummy.GetComponentsInChildren<T>(true))
+        {
+            Undo.DestroyObjectImmediate(component);
+        }
+    }
+
     private static void CreateDummyHealthBar(GameObject dummy, Health health)
     {
         CreateWorldSpaceHealthBar(
@@ -712,7 +809,7 @@ public static class Aula2Setup
             health,
             DummyHealthBarCanvasName,
             new Vector2(0.9f, 0.12f),
-            1.25f);
+            dummy.transform.TransformPoint(Vector3.up * 1.25f));
     }
 
     internal static void CreateWorldSpaceHealthBar(
@@ -720,8 +817,7 @@ public static class Aula2Setup
         Health health,
         string canvasName,
         Vector2 size,
-        float height,
-        bool faceCamera = false)
+        Vector3 worldPosition)
     {
         Transform existingCanvas = target.transform.Find(canvasName);
         if (existingCanvas != null)
@@ -743,7 +839,7 @@ public static class Aula2Setup
         RectTransform canvasRect = canvasObject.GetComponent<RectTransform>();
         Undo.RecordObject(canvasRect, "Posicionar barra de vida de " + target.name);
         canvasRect.sizeDelta = size;
-        canvasRect.localPosition = new Vector3(0f, height, 0f);
+        canvasRect.position = worldPosition;
         canvasRect.localRotation = Quaternion.identity;
         canvasRect.localScale = Vector3.one;
 
@@ -789,7 +885,7 @@ public static class Aula2Setup
         Undo.RecordObject(healthBar, "Vincular vida de " + target.name);
         healthBar.slider = slider;
         healthBar.health = health;
-        healthBar.faceCamera = faceCamera;
+        
 
         EditorUtility.SetDirty(canvas);
         EditorUtility.SetDirty(slider);
@@ -870,6 +966,11 @@ public static class Aula2Setup
         {
             idleState = stateMachine.AddState("Idle");
             stateMachine.defaultState = idleState;
+        }
+
+        if (!ConfigureMovementAnimator(controller))
+        {
+            return false;
         }
 
         AnimatorState attackState = null;
@@ -967,6 +1068,140 @@ public static class Aula2Setup
         EditorUtility.SetDirty(stateMachine);
         AssetDatabase.SaveAssets();
         return true;
+    }
+
+    private static bool ConfigureMovementAnimator(AnimatorController controller)
+    {
+        if (controller == null || controller.layers.Length == 0)
+        {
+            Debug.LogError("Não foi possível configurar o Animator Controller de movimento do Bip.", controller);
+            return false;
+        }
+
+        AnimationClip runningClip = FindRunningClip();
+        if (runningClip == null)
+        {
+            Debug.LogError("Não foi encontrado um clipe de corrida na animação FBX do Bip.", controller);
+            return false;
+        }
+
+        Undo.RecordObject(controller, "Configurar movimento no Animator Controller do Bip");
+        AnimatorStateMachine stateMachine = controller.layers[0].stateMachine;
+        Undo.RecordObject(stateMachine, "Configurar estados de movimento do Bip");
+
+        AnimatorState idleState = stateMachine.defaultState;
+        if (idleState == null)
+        {
+            idleState = stateMachine.AddState("Idle");
+            stateMachine.defaultState = idleState;
+        }
+
+        AnimatorState runState = null;
+        foreach (ChildAnimatorState childState in stateMachine.states)
+        {
+            if (childState.state.name == "Run")
+            {
+                runState = childState.state;
+                break;
+            }
+        }
+
+        if (runState == null)
+        {
+            runState = stateMachine.AddState("Run");
+        }
+
+        Undo.RecordObject(idleState, "Configurar estado parado do Bip");
+        Undo.RecordObject(runState, "Configurar estado de corrida do Bip");
+        runState.motion = runningClip;
+
+        AnimatorControllerParameter speedParameter = null;
+        foreach (AnimatorControllerParameter parameter in controller.parameters)
+        {
+            if (parameter.name == MovementParameterName)
+            {
+                speedParameter = parameter;
+                break;
+            }
+        }
+
+        if (speedParameter != null && speedParameter.type != AnimatorControllerParameterType.Float)
+        {
+            Debug.LogError("O parâmetro Speed do Animator Controller precisa ser do tipo Float.", controller);
+            return false;
+        }
+
+        if (speedParameter == null)
+        {
+            controller.AddParameter(MovementParameterName, AnimatorControllerParameterType.Float);
+        }
+
+        ConfigureMovementTransition(idleState, runState, AnimatorConditionMode.Greater);
+        ConfigureMovementTransition(runState, idleState, AnimatorConditionMode.Less);
+        EditorUtility.SetDirty(controller);
+        EditorUtility.SetDirty(stateMachine);
+        EditorUtility.SetDirty(idleState);
+        EditorUtility.SetDirty(runState);
+        return true;
+    }
+
+    private static AnimationClip FindRunningClip()
+    {
+        UnityEngine.Object[] assets = AssetDatabase.LoadAllAssetsAtPath(RunningClipAssetPath);
+        AnimationClip fallbackClip = null;
+        foreach (UnityEngine.Object asset in assets)
+        {
+            AnimationClip clip = asset as AnimationClip;
+            if (clip == null ||
+                clip.name.StartsWith("__preview__", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (clip.name.IndexOf("running", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return clip;
+            }
+
+            if (fallbackClip == null)
+            {
+                fallbackClip = clip;
+            }
+        }
+
+        return fallbackClip;
+    }
+
+    private static void ConfigureMovementTransition(
+        AnimatorState source,
+        AnimatorState destination,
+        AnimatorConditionMode conditionMode)
+    {
+        AnimatorStateTransition transition = null;
+        foreach (AnimatorStateTransition existingTransition in source.transitions)
+        {
+            if (existingTransition.destinationState == destination)
+            {
+                transition = existingTransition;
+                break;
+            }
+        }
+
+        if (transition == null)
+        {
+            transition = source.AddTransition(destination);
+        }
+
+        Undo.RecordObject(transition, "Configurar transição de movimento do Bip");
+        transition.hasExitTime = false;
+        transition.duration = 0.1f;
+        for (int i = transition.conditions.Length - 1; i >= 0; i--)
+        {
+            transition.RemoveCondition(transition.conditions[i]);
+        }
+
+        transition.AddCondition(conditionMode, 0.1f, MovementParameterName);
+        EditorUtility.SetDirty(transition);
     }
 
     private static AnimationCurve CreateThrustCurve(float startPosition, float distance)
@@ -1259,18 +1494,30 @@ public static class Aula2Setup
 
     private static GameObject FindPlayer(Scene scene)
     {
+        GameObject fallback = null;
         foreach (GameObject root in scene.GetRootGameObjects())
         {
             foreach (Transform candidate in root.GetComponentsInChildren<Transform>(true))
             {
-                if (candidate.gameObject.tag == "Player")
+                if (candidate.GetComponentInParent<TrainingDummy>() != null ||
+                    candidate.gameObject.tag != "Player")
+                {
+                    continue;
+                }
+
+                if (candidate.name == "Bip")
                 {
                     return candidate.gameObject;
+                }
+
+                if (fallback == null)
+                {
+                    fallback = candidate.gameObject;
                 }
             }
         }
 
-        return null;
+        return fallback;
     }
 
     private static bool HasConfiguredDialogueUI(Scene scene)

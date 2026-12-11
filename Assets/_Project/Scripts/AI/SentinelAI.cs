@@ -1,20 +1,11 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.AI;
 
 [RequireComponent(typeof(NavMeshAgent))]
 [RequireComponent(typeof(Health))]
 public class SentinelAI : MonoBehaviour
 {
-    public enum State
-    {
-        Patrol,
-        Suspicion,
-        Chase,
-        Attack,
-        Return
-    }
-
-    private static readonly int AttackTrigger = Animator.StringToHash("Attack");
+    public enum State { Patrol, Suspicion, Chase, Attack, Return }
 
     [Header("Patrulha")]
     public Transform[] patrolWaypoints = new Transform[0];
@@ -26,7 +17,7 @@ public class SentinelAI : MonoBehaviour
     [Min(0f)] public float playerTargetHeight = 1f;
     public LayerMask lineOfSightLayers = ~0;
 
-    [Header("Tempos de estado")]
+    [Header("Tempos")]
     [Min(0f)] public float suspicionConfirmDuration = 1f;
     [Min(0f)] public float suspicionLostDuration = 2f;
     [Min(0f)] public float chaseLostDuration = 4f;
@@ -35,8 +26,7 @@ public class SentinelAI : MonoBehaviour
     [Min(0f)] public float attackRange = 2f;
     [Min(0f)] public float attackExitRange = 2.5f;
     [Min(0.01f)] public float attackInterval = 1f;
-    [Range(0.01f, 1f)] public float playerMaxHealthDamageFraction = 0.25f;
-    [Range(0.01f, 1f)] public float damageTakenPerPlayerHitFraction = 0.5f;
+    [Range(0.01f, 1f)] public float damagePerHitFraction = 0.25f;
     public Animator animator;
 
     public State CurrentState { get; private set; }
@@ -46,334 +36,227 @@ public class SentinelAI : MonoBehaviour
     private Transform player;
     private Health playerHealth;
     private int patrolIndex;
-    private float suspicionVisibleTime;
-    private float suspicionLostTime;
-    private float chaseLostTime;
+    private float suspicionTimer;
+    private float chaseTimer;
     private float nextAttackTime;
-    private float nextPlayerSearchTime;
-    private Vector3 lastKnownPlayerPosition;
-    private Vector3 lastDestination;
+    private float nextSearchTime;
+    private Vector3 lastSeenPos;
     private bool hasEnteredState;
-    private bool hasLastDestination;
-    private bool hasAttackTrigger;
-    private bool warnedMissingPlayerHealth;
 
     private void Awake()
     {
         agent = GetComponent<NavMeshAgent>();
         health = GetComponent<Health>();
         if (animator == null)
-        {
             animator = GetComponentInChildren<Animator>(true);
+
+        if (GetComponent<SentinelHealthBar>() == null)
+        {
+            gameObject.AddComponent<SentinelHealthBar>();
         }
 
-        hasAttackTrigger = HasAttackTrigger(animator);
+        if (GetComponent<EnemyEnergyShooter>() == null)
+        {
+            gameObject.AddComponent<EnemyEnergyShooter>();
+        }
+
+        if (GetComponent<SentinelHealDrop>() == null)
+        {
+            gameObject.AddComponent<SentinelHealDrop>();
+        }
     }
 
     private void Start()
     {
         if (patrolWaypoints == null || patrolWaypoints.Length == 0)
         {
-            Debug.LogError("SentinelAI precisa de pelo menos um waypoint de patrulha.", this);
+            Debug.LogError("SentinelAI precisa de pelo menos um waypoint.", this);
             enabled = false;
             return;
         }
 
-        for (int i = 0; i < patrolWaypoints.Length; i++)
+        if (!agent.isOnNavMesh)
         {
-            if (patrolWaypoints[i] == null)
-            {
-                Debug.LogError("SentinelAI encontrou um waypoint nulo na rota.", this);
-                enabled = false;
-                return;
-            }
-        }
-
-        if (!PlaceAgentOnNavMesh())
-        {
+            Debug.LogError("SentinelAI precisa estar sobre um NavMesh.", this);
             enabled = false;
             return;
         }
 
-        FindPlayer();
+        FindClosestWaypoint();
         EnterState(State.Patrol);
     }
 
     private void Update()
     {
-        if (player == null && Time.time >= nextPlayerSearchTime)
-        {
+        if (player == null && Time.time >= nextSearchTime)
             FindPlayer();
-        }
 
-        bool canSeePlayer = CanSeePlayer();
-        float playerDistance = canSeePlayer || player != null
-            ? HorizontalDistanceToPlayer()
-            : float.PositiveInfinity;
+        bool seesPlayer = CanSeePlayer();
+        float dist = player != null ? HorizontalDistanceToPlayer() : float.PositiveInfinity;
 
-        if (canSeePlayer)
-        {
-            lastKnownPlayerPosition = player.position;
-        }
+        if (seesPlayer)
+            lastSeenPos = player.position;
 
         switch (CurrentState)
         {
             case State.Patrol:
-                if (canSeePlayer)
-                {
-                    EnterState(State.Suspicion);
-                }
-                else
-                {
-                    UpdatePatrol();
-                }
+                if (seesPlayer) EnterState(State.Suspicion);
+                else UpdatePatrol();
                 break;
 
             case State.Suspicion:
-                UpdateSuspicion(canSeePlayer);
+                UpdateSuspicion(seesPlayer);
                 break;
 
             case State.Chase:
-                UpdateChase(canSeePlayer, playerDistance);
+                UpdateChase(seesPlayer, dist);
                 break;
 
             case State.Attack:
-                UpdateAttack(playerDistance);
+                UpdateAttack(dist);
                 break;
 
             case State.Return:
-                if (canSeePlayer)
-                {
-                    EnterState(State.Chase);
-                }
-                else if (IsAtCurrentWaypoint())
-                {
-                    EnterState(State.Patrol);
-                }
+                if (seesPlayer) EnterState(State.Chase);
+                else if (IsAtWaypoint()) EnterState(State.Patrol);
                 break;
         }
     }
 
     public void TakePlayerHit()
     {
-        if (health == null || health.Current <= 0)
-        {
-            return;
-        }
-
-        int damage = Mathf.Max(
-            1,
-            Mathf.CeilToInt(health.maxHealth * damageTakenPerPlayerHitFraction));
-        health.TakeDamage(damage);
-    }
-
-    private void UpdateSuspicion(bool canSeePlayer)
-    {
-        FacePlayer();
-        if (canSeePlayer)
-        {
-            suspicionLostTime = 0f;
-            suspicionVisibleTime += Time.deltaTime;
-            if (suspicionVisibleTime >= suspicionConfirmDuration)
-            {
-                EnterState(State.Chase);
-            }
-
-            return;
-        }
-
-        suspicionVisibleTime = 0f;
-        suspicionLostTime += Time.deltaTime;
-        if (suspicionLostTime >= suspicionLostDuration)
-        {
-            EnterState(State.Return);
-        }
-    }
-
-    private void UpdateChase(bool canSeePlayer, float playerDistance)
-    {
-        if (canSeePlayer)
-        {
-            chaseLostTime = 0f;
-            MoveAgent(lastKnownPlayerPosition);
-            if (playerDistance <= attackRange)
-            {
-                EnterState(State.Attack);
-            }
-
-            return;
-        }
-
-        chaseLostTime += Time.deltaTime;
-        MoveAgent(lastKnownPlayerPosition);
-        if (chaseLostTime >= chaseLostDuration)
-        {
-            EnterState(State.Return);
-        }
-    }
-
-    private void UpdateAttack(float playerDistance)
-    {
-        if (player == null)
-        {
-            EnterState(State.Return);
-            return;
-        }
-
-        FacePlayer();
-        if (playerDistance > attackExitRange)
-        {
-            EnterState(State.Chase);
-            return;
-        }
-
-        if (Time.time >= nextAttackTime)
-        {
-            AttackPlayer();
-        }
+        if (health == null || health.Current <= 0) return;
+        int dmg = Mathf.Max(1, Mathf.CeilToInt(health.maxHealth * damagePerHitFraction));
+        health.TakeDamage(dmg);
     }
 
     private void UpdatePatrol()
     {
-        if (IsAtCurrentWaypoint())
+        if (!IsAtWaypoint()) return;
+        patrolIndex = (patrolIndex + 1) % patrolWaypoints.Length;
+        MoveTo(patrolWaypoints[patrolIndex].position);
+    }
+
+    private void UpdateSuspicion(bool seesPlayer)
+    {
+        FacePlayer();
+        if (seesPlayer)
         {
-            patrolIndex = (patrolIndex + 1) % patrolWaypoints.Length;
-            MoveAgent(patrolWaypoints[patrolIndex].position, true);
+            chaseTimer = 0f;
+            suspicionTimer += Time.deltaTime;
+            if (suspicionTimer >= suspicionConfirmDuration)
+                EnterState(State.Chase);
         }
+        else
+        {
+            suspicionTimer = 0f;
+            chaseTimer += Time.deltaTime;
+            if (chaseTimer >= suspicionLostDuration)
+                EnterState(State.Return);
+        }
+    }
+
+    private void UpdateChase(bool seesPlayer, float dist)
+    {
+        if (seesPlayer)
+        {
+            chaseTimer = 0f;
+            MoveTo(lastSeenPos);
+            if (dist <= attackRange) EnterState(State.Attack);
+        }
+        else
+        {
+            chaseTimer += Time.deltaTime;
+            MoveTo(lastSeenPos);
+            if (chaseTimer >= chaseLostDuration) EnterState(State.Return);
+        }
+    }
+
+    private void UpdateAttack(float dist)
+    {
+        if (player == null) { EnterState(State.Return); return; }
+
+        FacePlayer();
+        if (dist > attackExitRange) { EnterState(State.Chase); return; }
+
+        if (Time.time >= nextAttackTime)
+            AttackPlayer();
     }
 
     private void EnterState(State newState)
     {
-        if (hasEnteredState && CurrentState == newState)
-        {
-            return;
-        }
-
+        if (hasEnteredState && CurrentState == newState) return;
         hasEnteredState = true;
         CurrentState = newState;
-        suspicionVisibleTime = 0f;
-        suspicionLostTime = 0f;
-        chaseLostTime = 0f;
-
-        if (agent == null || !agent.isOnNavMesh)
-        {
-            return;
-        }
+        suspicionTimer = 0f;
+        chaseTimer = 0f;
 
         switch (newState)
         {
             case State.Patrol:
                 agent.isStopped = false;
-                MoveAgent(patrolWaypoints[patrolIndex].position, true);
+                MoveTo(patrolWaypoints[patrolIndex].position);
                 break;
-
             case State.Suspicion:
             case State.Attack:
                 agent.isStopped = true;
                 agent.ResetPath();
-                hasLastDestination = false;
-                if (newState == State.Attack)
-                {
-                    nextAttackTime = Time.time;
-                }
                 break;
-
             case State.Chase:
                 agent.isStopped = false;
-                MoveAgent(lastKnownPlayerPosition, true);
+                MoveTo(lastSeenPos);
                 break;
-
             case State.Return:
                 agent.isStopped = false;
-                MoveAgent(patrolWaypoints[patrolIndex].position, true);
+                MoveTo(patrolWaypoints[patrolIndex].position);
                 break;
         }
+
+        Debug.Log($"{name}: estado = {newState}");
     }
 
     private bool CanSeePlayer()
     {
-        if (player == null || !player.gameObject.activeInHierarchy)
-        {
-            return false;
-        }
+        if (player == null || !player.gameObject.activeInHierarchy) return false;
 
-        Vector3 horizontalDirection = player.position - transform.position;
-        horizontalDirection.y = 0f;
-        float distance = horizontalDirection.magnitude;
-        if (distance > viewDistance)
-        {
-            return false;
-        }
+        Vector3 dir = player.position - transform.position;
+        dir.y = 0f;
+        float d = dir.magnitude;
+        if (d > viewDistance) return false;
 
-        Vector3 horizontalForward = transform.forward;
-        horizontalForward.y = 0f;
-        if (horizontalDirection.sqrMagnitude > 0.0001f &&
-            Vector3.Angle(horizontalForward, horizontalDirection) > viewAngle * 0.5f)
-        {
-            return false;
-        }
+        Vector3 forward = transform.forward; forward.y = 0f;
+        if (dir.sqrMagnitude > 0.0001f &&
+            Vector3.Angle(forward, dir) > viewAngle * 0.5f) return false;
 
-        Vector3 eyePosition = transform.position + Vector3.up * eyeHeight;
-        Vector3 targetPosition = player.position + Vector3.up * playerTargetHeight;
-        Vector3 rayDirection = targetPosition - eyePosition;
-        float rayDistance = rayDirection.magnitude;
-        if (rayDistance <= 0.0001f)
-        {
-            return true;
-        }
+        Vector3 eye = transform.position + Vector3.up * eyeHeight;
+        Vector3 target = player.position + Vector3.up * playerTargetHeight;
+        Vector3 rayDir = target - eye;
+        float rayDist = rayDir.magnitude;
+        if (rayDist <= 0.0001f) return true;
 
-        if (!Physics.Raycast(
-                eyePosition,
-                rayDirection / rayDistance,
-                out RaycastHit hit,
-                rayDistance,
-                lineOfSightLayers,
-                QueryTriggerInteraction.Ignore))
-        {
-            return false;
-        }
-
-        return hit.collider.transform.root == player.root;
+        return !Physics.Raycast(eye, rayDir / rayDist, rayDist, lineOfSightLayers,
+            QueryTriggerInteraction.Ignore);
     }
 
     private void FindPlayer()
     {
-        nextPlayerSearchTime = Time.time + 1f;
-        GameObject playerObject = GameObject.FindGameObjectWithTag("Player");
-        if (playerObject == null)
-        {
-            player = null;
-            playerHealth = null;
-            return;
-        }
+        nextSearchTime = Time.time + 1f;
+        GameObject go = GameObject.FindGameObjectWithTag("Player");
+        if (go == null) { player = null; playerHealth = null; return; }
 
-        player = playerObject.transform;
-        playerHealth = playerObject.GetComponent<Health>();
-        if (playerHealth == null)
-        {
-            playerHealth = playerObject.GetComponentInChildren<Health>();
-        }
-
-        if (playerHealth == null && !warnedMissingPlayerHealth)
-        {
-            Debug.LogError("A Sentinela encontrou o Bip, mas ele não possui Health.", playerObject);
-            warnedMissingPlayerHealth = true;
-        }
+        player = go.transform;
+        playerHealth = go.GetComponent<Health>() ?? go.GetComponentInChildren<Health>();
     }
 
     private void AttackPlayer()
     {
-        if (hasAttackTrigger && animator != null)
-        {
-            animator.SetTrigger(AttackTrigger);
-        }
+        if (animator != null)
+            animator.SetTrigger("Attack");
 
         if (playerHealth != null)
         {
-            int damage = Mathf.Max(
-                1,
-                Mathf.CeilToInt(playerHealth.maxHealth * playerMaxHealthDamageFraction));
-            playerHealth.TakeDamage(damage);
+            int dmg = Mathf.Max(1, Mathf.CeilToInt(playerHealth.maxHealth * damagePerHitFraction));
+            playerHealth.TakeDamage(dmg);
         }
 
         nextAttackTime = Time.time + attackInterval;
@@ -381,110 +264,48 @@ public class SentinelAI : MonoBehaviour
 
     private void FacePlayer()
     {
-        if (player == null)
-        {
-            return;
-        }
+        if (player == null) return;
+        Vector3 dir = player.position - transform.position;
+        dir.y = 0f;
+        if (dir.sqrMagnitude <= 0.0001f) return;
 
-        Vector3 direction = player.position - transform.position;
-        direction.y = 0f;
-        if (direction.sqrMagnitude <= 0.0001f)
-        {
-            return;
-        }
-
-        Quaternion targetRotation = Quaternion.LookRotation(direction);
-        transform.rotation = Quaternion.RotateTowards(
-            transform.rotation,
-            targetRotation,
-            720f * Time.deltaTime);
+        Quaternion rot = Quaternion.LookRotation(dir);
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, rot, 720f * Time.deltaTime);
     }
 
     private float HorizontalDistanceToPlayer()
     {
-        Vector3 offset = player.position - transform.position;
-        offset.y = 0f;
-        return offset.magnitude;
+        Vector3 off = player.position - transform.position;
+        off.y = 0f;
+        return off.magnitude;
     }
 
-    private bool IsAtCurrentWaypoint()
+    private bool IsAtWaypoint()
     {
-        if (agent == null || !agent.isOnNavMesh || patrolWaypoints.Length == 0)
-        {
-            return false;
-        }
+        if (!agent.isOnNavMesh || patrolWaypoints.Length == 0) return false;
+        if (agent.pathPending) return false;
 
-        Transform waypoint = patrolWaypoints[patrolIndex];
-        if (agent.pathPending)
-        {
-            return false;
-        }
-
+        Transform wp = patrolWaypoints[patrolIndex];
         if (agent.hasPath)
-        {
             return agent.remainingDistance <= agent.stoppingDistance + 0.15f;
-        }
 
-        return Vector3.Distance(transform.position, waypoint.position) <= agent.stoppingDistance + 0.15f;
+        return Vector3.Distance(transform.position, wp.position) <= agent.stoppingDistance + 0.15f;
     }
 
-    private void MoveAgent(Vector3 destination, bool force = false)
+    private void MoveTo(Vector3 destination)
     {
-        if (agent == null || !agent.isOnNavMesh)
-        {
-            return;
-        }
-
-        if (!force && hasLastDestination &&
-            (destination - lastDestination).sqrMagnitude < 0.16f)
-        {
-            return;
-        }
-
-        if (agent.SetDestination(destination))
-        {
-            lastDestination = destination;
-            hasLastDestination = true;
-        }
-        else
-        {
-            Debug.LogWarning("A Sentinela não conseguiu definir o destino no NavMesh.", this);
-        }
+        if (!agent.isOnNavMesh) return;
+        agent.SetDestination(destination);
     }
 
-    private bool PlaceAgentOnNavMesh()
+    private void FindClosestWaypoint()
     {
-        if (agent.isOnNavMesh)
+        patrolIndex = 0;
+        float bestDist = float.PositiveInfinity;
+        for (int i = 0; i < patrolWaypoints.Length; i++)
         {
-            return true;
+            float d = (transform.position - patrolWaypoints[i].position).sqrMagnitude;
+            if (d < bestDist) { bestDist = d; patrolIndex = i; }
         }
-
-        if (NavMesh.SamplePosition(transform.position, out NavMeshHit hit, 2f, agent.areaMask) &&
-            agent.Warp(hit.position))
-        {
-            return true;
-        }
-
-        Debug.LogError("A Sentinela não está próxima de um NavMesh válido. Gere o NavMesh e confira a posição.", this);
-        return false;
-    }
-
-    private static bool HasAttackTrigger(Animator targetAnimator)
-    {
-        if (targetAnimator == null)
-        {
-            return false;
-        }
-
-        foreach (AnimatorControllerParameter parameter in targetAnimator.parameters)
-        {
-            if (parameter.nameHash == AttackTrigger &&
-                parameter.type == AnimatorControllerParameterType.Trigger)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

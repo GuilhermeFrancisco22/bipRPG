@@ -3,9 +3,10 @@ using UnityEngine.Events;
 
 public class Health : MonoBehaviour
 {
-    [Header("Vida")]
+        [Header("Vida")]
     [Min(1)] public int maxHealth = 100;
     public bool invulnerable;
+    public float damageMultiplier = 1f;
 
     [Header("Eventos")]
     public UnityEvent<int, int> OnChanged = new UnityEvent<int, int>();
@@ -20,14 +21,15 @@ public class Health : MonoBehaviour
         OnChanged?.Invoke(Current, maxHealth);
     }
 
-    public void TakeDamage(int amount)
+        public void TakeDamage(int amount)
     {
         if (invulnerable || Current <= 0 || amount <= 0)
         {
             return;
         }
 
-        Current = amount >= Current ? 0 : Current - amount;
+        int finalDamage = Mathf.RoundToInt(amount * damageMultiplier);
+        Current = finalDamage >= Current ? 0 : Current - finalDamage;
         OnChanged?.Invoke(Current, maxHealth);
 
         if (Current == 0)
@@ -51,5 +53,17 @@ public class Health : MonoBehaviour
 
         Current += Mathf.Min(amount, missingHealth);
         OnChanged?.Invoke(Current, maxHealth);
+    }
+
+    public void Kill()
+    {
+        if (Current <= 0)
+        {
+            return;
+        }
+
+        Current = 0;
+        OnChanged?.Invoke(Current, maxHealth);
+        OnDeath?.Invoke();
     }
 }
