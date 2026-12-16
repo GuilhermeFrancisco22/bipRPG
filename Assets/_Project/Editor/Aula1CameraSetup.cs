@@ -38,16 +38,26 @@ public static class Aula1CameraSetup
         }
 
         Scene scene = bip.scene;
-        Camera outputCamera = FindOutputCamera(scene);
-        if (outputCamera == null)
-        {
-            Debug.LogError("Não foi encontrada uma câmera de saída na cena aberta.");
-            return false;
-        }
-
         Undo.IncrementCurrentGroup();
         int undoGroup = Undo.GetCurrentGroup();
         Undo.SetCurrentGroupName("Vincular câmera ao Bip");
+
+        Camera outputCamera = FindOutputCamera(scene);
+        if (outputCamera == null)
+        {
+            outputCamera = CreateOutputCamera(scene);
+        }
+
+        if (!outputCamera.enabled)
+        {
+            Undo.RecordObject(outputCamera, "Ativar câmera de saída");
+            outputCamera.enabled = true;
+        }
+
+        if (!HasActiveAudioListener(scene))
+        {
+            Undo.AddComponent<AudioListener>(outputCamera.gameObject);
+        }
 
         if (outputCamera.gameObject.tag != "MainCamera")
         {
@@ -69,7 +79,7 @@ public static class Aula1CameraSetup
         CinemachineCamera virtualCamera = FindCinemachineCamera(scene);
         if (virtualCamera == null)
         {
-            virtualCamera = CreateFreeLookCamera();
+            virtualCamera = CreateFreeLookCamera(scene);
         }
 
         Undo.RecordObject(virtualCamera, "Vincular Cinemachine ao Bip");
@@ -119,7 +129,7 @@ public static class Aula1CameraSetup
         Camera fallback = null;
         foreach (Camera candidate in Resources.FindObjectsOfTypeAll<Camera>())
         {
-            if (candidate.gameObject.scene != scene || !candidate.isActiveAndEnabled)
+            if (candidate.gameObject.scene != scene || !candidate.gameObject.activeInHierarchy)
             {
                 continue;
             }
@@ -136,6 +146,29 @@ public static class Aula1CameraSetup
         }
 
         return fallback;
+    }
+
+    private static Camera CreateOutputCamera(Scene scene)
+    {
+        GameObject cameraObject = new GameObject("Main Camera");
+        Undo.RegisterCreatedObjectUndo(cameraObject, "Criar câmera de saída");
+        SceneManager.MoveGameObjectToScene(cameraObject, scene);
+        GameObjectUtility.EnsureUniqueNameForSibling(cameraObject);
+
+        return Undo.AddComponent<Camera>(cameraObject);
+    }
+
+    private static bool HasActiveAudioListener(Scene scene)
+    {
+        foreach (AudioListener listener in Resources.FindObjectsOfTypeAll<AudioListener>())
+        {
+            if (listener.gameObject.scene == scene && listener.isActiveAndEnabled)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static CinemachineCamera FindCinemachineCamera(Scene scene)
@@ -162,10 +195,11 @@ public static class Aula1CameraSetup
         return fallback;
     }
 
-    private static CinemachineCamera CreateFreeLookCamera()
+    private static CinemachineCamera CreateFreeLookCamera(Scene scene)
     {
         GameObject cameraObject = new GameObject("FreeLook Camera");
         Undo.RegisterCreatedObjectUndo(cameraObject, "Criar câmera FreeLook");
+        SceneManager.MoveGameObjectToScene(cameraObject, scene);
         GameObjectUtility.EnsureUniqueNameForSibling(cameraObject);
 
         CinemachineCamera virtualCamera = Undo.AddComponent<CinemachineCamera>(cameraObject);

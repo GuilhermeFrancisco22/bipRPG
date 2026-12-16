@@ -2,6 +2,7 @@ using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 public class VictoryController : MonoBehaviour
 {
@@ -12,6 +13,7 @@ public class VictoryController : MonoBehaviour
     public PlayerCombat playerCombat;
     public GameObject victoryPanel;
     public TMP_Text victoryText;
+    public Button mainMenuButton;
 
     [Header("Tempo para reiniciar")]
     [Min(0f)] public float restartDelay = 5f;
@@ -24,6 +26,14 @@ public class VictoryController : MonoBehaviour
         if (victoryPanel != null)
         {
             victoryPanel.SetActive(false);
+        }
+    }
+
+    private void OnEnable()
+    {
+        if (mainMenuButton != null)
+        {
+            mainMenuButton.onClick.AddListener(MainMenu.LoadMainMenu);
         }
     }
 
@@ -45,6 +55,14 @@ public class VictoryController : MonoBehaviour
         if (boss.health.Current <= 0)
         {
             HandleBossDeath();
+        }
+    }
+
+    private void OnDisable()
+    {
+        if (mainMenuButton != null)
+        {
+            mainMenuButton.onClick.RemoveListener(MainMenu.LoadMainMenu);
         }
     }
 

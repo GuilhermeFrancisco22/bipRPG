@@ -2,6 +2,7 @@ using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 public class GameOverController : MonoBehaviour
 {
@@ -11,6 +12,7 @@ public class GameOverController : MonoBehaviour
     public PlayerCombat playerCombat;
     public GameObject gameOverPanel;
     public TMP_Text gameOverText;
+    public Button mainMenuButton;
 
     [Header("Reinício")]
     [Min(0f)] public float restartDelay = 3f;
@@ -23,6 +25,14 @@ public class GameOverController : MonoBehaviour
         if (gameOverPanel != null)
         {
             gameOverPanel.SetActive(false);
+        }
+    }
+
+    private void OnEnable()
+    {
+        if (mainMenuButton != null)
+        {
+            mainMenuButton.onClick.AddListener(MainMenu.LoadMainMenu);
         }
     }
 
@@ -41,6 +51,14 @@ public class GameOverController : MonoBehaviour
         if (playerHealth.Current <= 0)
         {
             HandlePlayerDeath();
+        }
+    }
+
+    private void OnDisable()
+    {
+        if (mainMenuButton != null)
+        {
+            mainMenuButton.onClick.RemoveListener(MainMenu.LoadMainMenu);
         }
     }
 

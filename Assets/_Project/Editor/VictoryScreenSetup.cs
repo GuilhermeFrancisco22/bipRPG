@@ -31,6 +31,36 @@ public static class VictoryScreenSetup
         Configure(scene, boss);
     }
 
+    [MenuItem("BipRPG/Configurar Tela de Vitória", true)]
+    private static bool CanConfigureVictoryScreen()
+    {
+        Scene scene = EditorSceneManager.GetActiveScene();
+        if (!scene.IsValid() || !scene.isLoaded || EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            return false;
+        }
+
+        BossController boss = FindBoss(scene);
+        if (boss == null || (boss.health == null && boss.GetComponent<Health>() == null))
+        {
+            return false;
+        }
+
+        GameObject player = FindPlayer(scene);
+        if (player == null)
+        {
+            return false;
+        }
+
+        Health playerHealth = player.GetComponentInParent<Health>();
+        if (playerHealth == null)
+        {
+            playerHealth = player.GetComponentInChildren<Health>(true);
+        }
+
+        return playerHealth != null;
+    }
+
     internal static bool Configure(Scene scene, BossController boss)
     {
         if (!scene.IsValid() || !scene.isLoaded || boss == null || boss.gameObject.scene != scene)
@@ -130,6 +160,7 @@ public static class VictoryScreenSetup
         victoryText.raycastTarget = false;
         victoryText.text = "VOCÊ VENCEU O IMPERADOR RUBRO!\nTODOS ESTÃO A SALVO";
 
+        Button mainMenuButton = CreateMainMenuButton(panel.transform, font);
         VictoryController controller = GetOrAddComponent<VictoryController>(
             canvasObject,
             "Vincular fluxo de vitória");
@@ -149,6 +180,7 @@ public static class VictoryScreenSetup
 
         controller.victoryPanel = panel;
         controller.victoryText = victoryText;
+        controller.mainMenuButton = mainMenuButton;
         controller.restartDelay = 5f;
         controller.enabled = true;
 
@@ -165,6 +197,7 @@ public static class VictoryScreenSetup
         EditorUtility.SetDirty(playerHealth);
         EditorUtility.SetDirty(panel);
         EditorUtility.SetDirty(victoryText);
+        EditorUtility.SetDirty(mainMenuButton);
         EditorSceneManager.MarkSceneDirty(scene);
         Undo.CollapseUndoOperations(undoGroup);
         Debug.Log("Tela de vitória configurada: ao derrotar o Imperador Rubro, a cena reinicia no menu inicial.", controller);
@@ -251,6 +284,48 @@ public static class VictoryScreenSetup
         Undo.RegisterCreatedObjectUndo(created, "Criar " + objectName);
         Undo.SetTransformParent(created.transform, parent, "Organizar " + objectName);
         return created;
+    }
+
+    private static Button CreateMainMenuButton(Transform parent, TMP_FontAsset font)
+    {
+        GameObject buttonObject = GetOrCreateUiObject(parent, "MainMenuButton");
+        RectTransform buttonRect = buttonObject.GetComponent<RectTransform>();
+        Undo.RecordObject(buttonRect, "Posicionar botão Menu inicial");
+        buttonRect.anchorMin = new Vector2(0.5f, 0.5f);
+        buttonRect.anchorMax = new Vector2(0.5f, 0.5f);
+        buttonRect.pivot = new Vector2(0.5f, 0.5f);
+        buttonRect.anchoredPosition = new Vector2(0f, -390f);
+        buttonRect.sizeDelta = new Vector2(360f, 76f);
+
+        Image image = GetOrAddComponent<Image>(buttonObject, "Configurar botão Menu inicial");
+        image.color = new Color(0.72f, 0.08f, 0.1f, 1f);
+        image.raycastTarget = true;
+
+        Button button = GetOrAddComponent<Button>(buttonObject, "Configurar botão Menu inicial");
+        button.targetGraphic = image;
+        button.interactable = true;
+
+        GameObject labelObject = GetOrCreateUiObject(buttonObject.transform, "Label");
+        RectTransform labelRect = labelObject.GetComponent<RectTransform>();
+        Undo.RecordObject(labelRect, "Expandir texto do botão Menu inicial");
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.pivot = new Vector2(0.5f, 0.5f);
+        labelRect.offsetMin = Vector2.zero;
+        labelRect.offsetMax = Vector2.zero;
+
+        TextMeshProUGUI label = GetOrAddComponent<TextMeshProUGUI>(
+            labelObject,
+            "Configurar texto do botão Menu inicial");
+        label.font = font;
+        label.fontSize = 30f;
+        label.fontStyle = FontStyles.Bold;
+        label.color = Color.white;
+        label.alignment = TextAlignmentOptions.Center;
+        label.raycastTarget = false;
+        label.text = "Menu inicial";
+        buttonObject.SetActive(true);
+        return button;
     }
 
     private static T GetOrAddComponent<T>(GameObject target, string undoName)

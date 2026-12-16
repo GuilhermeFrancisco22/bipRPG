@@ -99,6 +99,11 @@ public class PlayerCameraOrbit : MonoBehaviour
         }
     }
 
+    public void SetCursorLock(bool shouldLock)
+    {
+        SetCursorLocked(shouldLock && lockCursor);
+    }
+
     private void SetCursorLocked(bool shouldLock)
     {
         if (cursorLocked == shouldLock)

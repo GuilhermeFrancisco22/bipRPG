@@ -32,6 +32,21 @@ public static class Aula4BossHealthBarSetup
         Configurar(scene, boss);
     }
 
+    [MenuItem("BipRPG/Aula 4/Configurar Barra de Vida do Boss", true)]
+    private static bool CanConfigureBossHealthBar()
+    {
+        Scene scene = EditorSceneManager.GetActiveScene();
+        if (!scene.IsValid() || !scene.isLoaded || EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            return false;
+        }
+
+        BossController boss = FindBoss(scene);
+        return boss != null &&
+               (boss.health != null || boss.GetComponent<Health>() != null) &&
+               FindPlayerHealth(scene) != null;
+    }
+
     internal static bool Configurar(Scene scene, BossController boss)
     {
         if (!scene.IsValid() || !scene.isLoaded || boss == null || boss.gameObject.scene != scene)
@@ -265,24 +280,33 @@ public static class Aula4BossHealthBarSetup
 
     private static Health FindPlayerHealth(Scene scene)
     {
+        GameObject player = FindPlayer(scene);
+        if (player == null)
+        {
+            return null;
+        }
+
+        Health health = player.GetComponentInParent<Health>();
+        return health != null ? health : player.GetComponentInChildren<Health>(true);
+    }
+
+    internal static bool HasPlayerHealth(Scene scene)
+    {
+        return FindPlayerHealth(scene) != null;
+    }
+
+    private static GameObject FindPlayer(Scene scene)
+    {
         foreach (GameObject root in scene.GetRootGameObjects())
         {
             foreach (Transform item in root.GetComponentsInChildren<Transform>(true))
             {
-                if (!item.CompareTag("Player") && item.GetComponent<PlayerMovement>() == null)
+                if (item.GetComponentInParent<TrainingDummy>() == null &&
+                    (item.name == "Bip" ||
+                     item.CompareTag("Player") ||
+                     item.GetComponent<PlayerMovement>() != null))
                 {
-                    continue;
-                }
-
-                Health health = item.GetComponent<Health>();
-                if (health == null)
-                {
-                    health = item.GetComponentInChildren<Health>(true);
-                }
-
-                if (health != null)
-                {
-                    return health;
+                    return item.gameObject;
                 }
             }
         }

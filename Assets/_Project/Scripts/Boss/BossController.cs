@@ -31,6 +31,9 @@ public class BossController : MonoBehaviour, IStunnable
     public bool wakeUp;
     public float awakenTime = 2f;
 
+    [Header("Depuração")]
+    public bool debugLogs = false;
+
     [Header("Limites da arena")]
     public Vector3 arenaCenter;
     [Min(1f)] public float arenaRadius = 14f;
@@ -130,7 +133,10 @@ public class BossController : MonoBehaviour, IStunnable
 
         currentState?.Exit();
         currentState = next;
-        Debug.Log($"Boss: {next.GetType().Name}");
+        if (debugLogs)
+        {
+            Debug.Log($"Boss: {next.GetType().Name}");
+        }
         currentState.Enter();
     }
 

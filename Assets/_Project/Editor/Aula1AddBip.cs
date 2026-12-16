@@ -21,6 +21,22 @@ public static class Aula1AddBip
             return;
         }
 
+        GameObject existingBip = Aula1CameraSetup.FindBip(scene);
+        if (existingBip != null)
+        {
+            if (!Aula1Setup.ConfigurarBipSelecionado(existingBip))
+            {
+                return;
+            }
+
+            Selection.activeGameObject = existingBip;
+            EditorSceneManager.MarkSceneDirty(scene);
+            Debug.Log(
+                "O Bip já existia; movimento e câmera foram reparados sem substituir seus componentes de vida e combate.",
+                existingBip);
+            return;
+        }
+
         if (!UseGltfImporter(ModelPath, "Bip.glb"))
         {
             return;

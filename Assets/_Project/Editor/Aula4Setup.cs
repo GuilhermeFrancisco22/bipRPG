@@ -22,6 +22,12 @@ public static class Aula4Setup
         MontarBoss(bossGo);
     }
 
+    [MenuItem("BipRPG/Aula 4/Montar Boss", true)]
+    private static bool ValidarMontarBoss()
+    {
+        return IsValidBossTarget(Selection.activeGameObject);
+    }
+
     internal static bool MontarBoss(GameObject bossGo)
     {
         if (!IsValidBossTarget(bossGo))

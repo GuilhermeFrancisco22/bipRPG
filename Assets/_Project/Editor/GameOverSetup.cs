@@ -103,6 +103,7 @@ public static class GameOverSetup
         gameOverText.raycastTarget = false;
         gameOverText.text = "GAME OVER";
 
+        Button mainMenuButton = CreateMainMenuButton(panel.transform, font);
         GameOverController controller = GetOrAddComponent<GameOverController>(
             canvasObject,
             "Vincular reinício após Game Over");
@@ -111,6 +112,7 @@ public static class GameOverSetup
         controller.playerCombat = playerCombat;
         controller.gameOverPanel = panel;
         controller.gameOverText = gameOverText;
+        controller.mainMenuButton = mainMenuButton;
         controller.restartDelay = 3f;
         controller.enabled = true;
         Undo.RecordObject(panel, "Ocultar painel Game Over inicialmente");
@@ -124,9 +126,34 @@ public static class GameOverSetup
         EditorUtility.SetDirty(playerHealth);
         EditorUtility.SetDirty(panel);
         EditorUtility.SetDirty(gameOverText);
+        EditorUtility.SetDirty(mainMenuButton);
         EditorSceneManager.MarkSceneDirty(scene);
         Undo.CollapseUndoOperations(undoGroup);
         Debug.Log("Tela Game Over configurada: ao zerar a vida do Bip, a cena reinicia e os poderes voltam a exigir o diálogo com Lumen.", controller);
+    }
+
+    [MenuItem("BipRPG/Configurar Tela Game Over", true)]
+    private static bool CanConfigureGameOver()
+    {
+        Scene scene = EditorSceneManager.GetActiveScene();
+        if (!scene.IsValid() || !scene.isLoaded || EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            return false;
+        }
+
+        GameObject player = FindPlayer(scene);
+        if (player == null)
+        {
+            return false;
+        }
+
+        Health health = player.GetComponent<Health>();
+        if (health == null)
+        {
+            health = player.GetComponentInChildren<Health>(true);
+        }
+
+        return health != null && player.GetComponentInChildren<PlayerMovement>(true) != null;
     }
 
     private static GameObject FindPlayer(Scene scene)
@@ -144,6 +171,48 @@ public static class GameOverSetup
         }
 
         return null;
+    }
+
+    private static Button CreateMainMenuButton(Transform parent, TMP_FontAsset font)
+    {
+        GameObject buttonObject = GetOrCreateUiObject(parent, "MainMenuButton");
+        RectTransform buttonRect = buttonObject.GetComponent<RectTransform>();
+        Undo.RecordObject(buttonRect, "Posicionar botão Menu inicial");
+        buttonRect.anchorMin = new Vector2(0.5f, 0.5f);
+        buttonRect.anchorMax = new Vector2(0.5f, 0.5f);
+        buttonRect.pivot = new Vector2(0.5f, 0.5f);
+        buttonRect.anchoredPosition = new Vector2(0f, -390f);
+        buttonRect.sizeDelta = new Vector2(360f, 76f);
+
+        Image image = GetOrAddComponent<Image>(buttonObject, "Configurar botão Menu inicial");
+        image.color = new Color(0.72f, 0.08f, 0.1f, 1f);
+        image.raycastTarget = true;
+
+        Button button = GetOrAddComponent<Button>(buttonObject, "Configurar botão Menu inicial");
+        button.targetGraphic = image;
+        button.interactable = true;
+
+        GameObject labelObject = GetOrCreateUiObject(buttonObject.transform, "Label");
+        RectTransform labelRect = labelObject.GetComponent<RectTransform>();
+        Undo.RecordObject(labelRect, "Expandir texto do botão Menu inicial");
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.pivot = new Vector2(0.5f, 0.5f);
+        labelRect.offsetMin = Vector2.zero;
+        labelRect.offsetMax = Vector2.zero;
+
+        TextMeshProUGUI label = GetOrAddComponent<TextMeshProUGUI>(
+            labelObject,
+            "Configurar texto do botão Menu inicial");
+        label.font = font;
+        label.fontSize = 30f;
+        label.fontStyle = FontStyles.Bold;
+        label.color = Color.white;
+        label.alignment = TextAlignmentOptions.Center;
+        label.raycastTarget = false;
+        label.text = "Menu inicial";
+        buttonObject.SetActive(true);
+        return button;
     }
 
     private static TMP_FontAsset FindFontAsset()

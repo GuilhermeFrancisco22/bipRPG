@@ -63,12 +63,27 @@ public class DialogueSetup : EditorWindow
         {
             nameText = nameTransform.GetComponent<TMP_Text>();
         }
+
         if (nameText == null)
         {
-            GameObject nameObj = new GameObject("NameText", typeof(RectTransform), typeof(TMP_Text));
-            Undo.RegisterCreatedObjectUndo(nameObj, "Criar NameText");
-            nameObj.transform.SetParent(panelObj.transform, false);
+            GameObject nameObj;
+            if (nameTransform == null)
+            {
+                nameObj = new GameObject("NameText", typeof(RectTransform));
+                Undo.RegisterCreatedObjectUndo(nameObj, "Criar NameText");
+                nameObj.transform.SetParent(panelObj.transform, false);
+                nameTransform = nameObj.transform;
+            }
+            else
+            {
+                nameObj = nameTransform.gameObject;
+            }
+
             nameText = nameObj.GetComponent<TMP_Text>();
+            if (nameText == null)
+            {
+                nameText = Undo.AddComponent<TextMeshProUGUI>(nameObj);
+            }
 
             RectTransform nameRect = nameObj.GetComponent<RectTransform>();
             nameRect.anchorMin = new Vector2(0f, 1f);
@@ -91,12 +106,27 @@ public class DialogueSetup : EditorWindow
         {
             lineText = lineTransform.GetComponent<TMP_Text>();
         }
+
         if (lineText == null)
         {
-            GameObject lineObj = new GameObject("LineText", typeof(RectTransform), typeof(TMP_Text));
-            Undo.RegisterCreatedObjectUndo(lineObj, "Criar LineText");
-            lineObj.transform.SetParent(panelObj.transform, false);
+            GameObject lineObj;
+            if (lineTransform == null)
+            {
+                lineObj = new GameObject("LineText", typeof(RectTransform));
+                Undo.RegisterCreatedObjectUndo(lineObj, "Criar LineText");
+                lineObj.transform.SetParent(panelObj.transform, false);
+                lineTransform = lineObj.transform;
+            }
+            else
+            {
+                lineObj = lineTransform.gameObject;
+            }
+
             lineText = lineObj.GetComponent<TMP_Text>();
+            if (lineText == null)
+            {
+                lineText = Undo.AddComponent<TextMeshProUGUI>(lineObj);
+            }
 
             RectTransform lineRect = lineObj.GetComponent<RectTransform>();
             lineRect.anchorMin = Vector2.zero;
@@ -154,6 +184,16 @@ public class DialogueSetup : EditorWindow
         Undo.CollapseUndoOperations(undoGroup);
 
         Debug.Log("Sistema de diálogo criado com sucesso!", dialogueUIObj);
+    }
+
+    [MenuItem("BipRPG/Dialogue/Criar Sistema de Diálogo", true)]
+    private static bool CanCreateDialogueSystem()
+    {
+        Scene scene = SceneManager.GetActiveScene();
+        return scene.IsValid() &&
+               scene.isLoaded &&
+               !EditorApplication.isPlayingOrWillChangePlaymode &&
+               FindPlayerMovement(scene) != null;
     }
 
     private static Canvas FindOverlayCanvas(Scene scene)

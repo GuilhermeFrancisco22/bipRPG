@@ -29,6 +29,9 @@ public class SentinelAI : MonoBehaviour
     [Range(0.01f, 1f)] public float damagePerHitFraction = 0.25f;
     public Animator animator;
 
+    [Header("Depuração")]
+    public bool debugLogs = false;
+
     public State CurrentState { get; private set; }
 
     private NavMeshAgent agent;
@@ -212,7 +215,10 @@ public class SentinelAI : MonoBehaviour
                 break;
         }
 
-        Debug.Log($"{name}: estado = {newState}");
+        if (debugLogs)
+        {
+            Debug.Log($"{name}: estado = {newState}");
+        }
     }
 
     private bool CanSeePlayer()

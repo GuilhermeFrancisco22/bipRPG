@@ -132,6 +132,7 @@ MonoBehaviour:
   damagePerHitFraction: 0.5
   attackDamage: 10
   animator: {fileID: 0}
+  debugLogs: 0
 --- !u!114 &5426583841926193898
 MonoBehaviour:
   m_ObjectHideFlags: 0

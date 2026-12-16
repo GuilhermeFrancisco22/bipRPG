@@ -130,6 +130,30 @@ public static class ScenarioBoundarySetup
         Debug.Log("Limites físicos e morte instantânea por queda configurados para o Bip.", boundaryRoot);
     }
 
+    [MenuItem("BipRPG/Adicionar Limites do Cenário", true)]
+    private static bool CanAddScenarioBoundaries()
+    {
+        Scene scene = EditorSceneManager.GetActiveScene();
+        if (!scene.IsValid() || !scene.isLoaded || EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            return false;
+        }
+
+        GameObject player = FindPlayer(scene);
+        if (player == null)
+        {
+            return false;
+        }
+
+        Health health = player.GetComponent<Health>();
+        if (health == null)
+        {
+            health = player.GetComponentInChildren<Health>(true);
+        }
+
+        return health != null && TryGetGroundBounds(scene, out _, out _);
+    }
+
     private static bool TryGetGroundBounds(Scene scene, out Bounds bounds, out Material groundMaterial)
     {
         bounds = default;

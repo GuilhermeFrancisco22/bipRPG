@@ -49,7 +49,7 @@ public static class Aula4AddBoss
                 return;
             }
 
-            Aula4BossHealthBarSetup.Configurar(scene, existingController);
+            ConfigureBossHealthBarIfPlayerReady(scene, existingController);
             EditorSceneManager.MarkSceneDirty(scene);
             Debug.Log("Imperador Rubro já estava na cena; o gatilho de entrada foi criado ou reativado.", existingBoss);
             return;
@@ -146,11 +146,25 @@ public static class Aula4AddBoss
             return;
         }
 
-        Aula4BossHealthBarSetup.Configurar(scene, controller);
+        ConfigureBossHealthBarIfPlayerReady(scene, controller);
         EditorSceneManager.MarkSceneDirty(scene);
         Undo.CollapseUndoOperations(undoGroup);
         Selection.activeGameObject = boss;
         Debug.Log("Imperador Rubro adicionado ao centro da Arena da Forja. Os clips de animação ainda precisam ser atribuídos.", boss);
+    }
+
+    private static void ConfigureBossHealthBarIfPlayerReady(Scene scene, BossController boss)
+    {
+        if (Aula4BossHealthBarSetup.HasPlayerHealth(scene))
+        {
+            Aula4BossHealthBarSetup.Configurar(scene, boss);
+            return;
+        }
+
+        Debug.Log(
+            "Boss montado sem barra de vida: adicione o Bip e configure a vida antes de executar " +
+            "BipRPG > Aula 4 > Configurar Barra de Vida do Boss.",
+            boss);
     }
 
     private static Transform FindInScene(Scene scene, string targetName)
